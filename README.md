@@ -16,6 +16,24 @@ Every push to `main` publishes a new versioned release. The version is the `majo
 
 Each archive has a `.sha256` checksum next to it. On macOS, binaries downloaded with a browser are quarantined; run `xattr -d com.apple.quarantine video-hasher` once before using it.
 
+### Docker
+
+Each release also publishes a multi-arch image (`linux/amd64`, `linux/arm64`) with FFmpeg included, tagged with the version (`0.1.3`), the series (`0.1`) and `latest`:
+
+```sh
+# Hash ./clip.mp4 and write ./clip.mp4.vpdq
+docker run --rm -v "$PWD:/data" ghcr.io/tree4free/video-hasher clip.mp4
+
+# Print the hashes to stdout
+docker run --rm -v "$PWD:/data" ghcr.io/tree4free/video-hasher clip.mp4 -o -
+```
+
+The working directory in the container is `/data`, and it runs as user `1000`; if your files belong to another user, add `--user "$(id -u):$(id -g)"` so the hash file can be written. `ffmpeg` and `ffprobe` are available too, e.g. with `--entrypoint ffprobe`. To build the image yourself (compiles from source):
+
+```sh
+docker build -t video-hasher .
+```
+
 ### Homebrew (macOS and Linux)
 
 ```sh
