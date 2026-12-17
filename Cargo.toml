@@ -1,0 +1,35 @@
+[package]
+name = "video-hasher"
+version = "0.1.0"
+edition = "2021"
+description = "Compute vPDQ (video PDQ) perceptual hashes of videos, as a library and a CLI."
+license = "MIT"
+repository = "https://github.com/Tree4Free/video-hasher"
+readme = "README.md"
+keywords = ["vpdq", "pdq", "video", "perceptual-hash", "hash"]
+categories = ["multimedia::video", "command-line-utilities"]
+
+[lib]
+name = "video_hasher"
+path = "src/lib.rs"
+
+[[bin]]
+name = "video-hasher"
+path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# Builds the `video-hasher` binary. Library users can turn this off with
+# `default-features = false` to avoid pulling in the CLI dependencies.
+cli = ["dep:clap"]
+
+[dependencies]
+pdqhash = "0.1.1"
+thiserror = "1"
+clap = { version = "4", features = ["derive"], optional = true }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
