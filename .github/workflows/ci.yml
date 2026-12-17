@@ -42,3 +42,31 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: cargo test --all-targets
       - run: cargo test --doc
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image from source
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: video-hasher:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work && chmod 777 work
+          docker run --rm video-hasher:ci --version
+          docker run --rm -v "$PWD/work:/data" --entrypoint ffmpeg video-hasher:ci \
+            -hide_banner -loglevel error -f lavfi -i testsrc=duration=3:size=320x240:rate=30 \
+            -pix_fmt yuv420p clip.mp4
+          docker run --rm -v "$PWD/work:/data" video-hasher:ci clip.mp4
+          head -n 3 work/clip.mp4.vpdq
+          test "$(grep -c . work/clip.mp4.vpdq)" -ge 3

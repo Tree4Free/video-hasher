@@ -8,7 +8,8 @@ name: Build CLI
 # - pushing a `v*` tag by hand (e.g. v0.2.0) releases exactly that version
 # - running it manually on another branch only builds (artifacts, no release)
 # Releases stay drafts until every build has uploaded, then the Homebrew
-# formula is rendered and pushed to the tap.
+# formula is rendered and pushed to the tap, and a multi-arch Docker image
+# (linux/amd64, linux/arm64) with FFmpeg is pushed to GHCR.
 on:
   push:
     branches: [main]
@@ -221,3 +222,67 @@ jobs:
           fi
           git commit -m "video-hasher ${TAG#v}"
           git push
+
+  docker:
+    name: Docker image
+    if: needs.release.outputs.tag != ''
+    needs: [release, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      # The image reuses the static musl release binaries instead of
+      # compiling again (arm64 would otherwise compile under emulation).
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: video-hasher-*-unknown-linux-musl
+          path: artifacts
+      - name: Unpack release binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in amd64:x86_64 arm64:aarch64; do
+            arch="${pair%%:*}"
+            name="video-hasher-${pair#*:}-unknown-linux-musl"
+            mkdir -p "dist/$arch"
+            tar -xzf "artifacts/$name/$name.tar.gz" -C "dist/$arch" --strip-components=1 "$name/video-hasher"
+          done
+          file dist/*/video-hasher
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Smoke test (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: BINARY=prebuilt
+          platforms: linux/amd64
+          load: true
+          tags: video-hasher:smoke
+      - run: docker run --rm video-hasher:smoke --version && docker run --rm --entrypoint ffprobe video-hasher:smoke -version
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=raw,value=latest
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: BINARY=prebuilt
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
