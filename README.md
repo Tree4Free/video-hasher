@@ -10,12 +10,23 @@ Video decoding uses the `ffmpeg` and `ffprobe` command-line tools, so [FFmpeg](h
 
 ## CLI
 
-Prebuilt binaries for Linux (x86_64, aarch64), Windows (x86_64) and macOS (universal binary for Apple Silicon and Intel, cross-compiled with [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)) are on the [Releases page](../../releases):
+Prebuilt binaries for Linux (x86_64, aarch64), Windows (x86_64) and macOS (universal binary for Apple Silicon and Intel, cross-compiled with [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)) are on the [Releases page](../../releases).
 
-- **[Development build](../../releases/tag/dev)**: rebuilt on every push to `main`.
-- **Versioned releases**: created when a `v*` tag (e.g. `v0.2.0`) is pushed.
+Every push to `main` publishes a new versioned release. The version is the `major.minor` from `Cargo.toml` with the next free patch number (`v0.1.0`, `v0.1.1`, ...); bump `major` or `minor` in `Cargo.toml` to start a new series, or push a `v*` tag to release an exact version.
 
 Each archive has a `.sha256` checksum next to it. On macOS, binaries downloaded with a browser are quarantined; run `xattr -d com.apple.quarantine video-hasher` once before using it.
+
+### Homebrew (macOS and Linux)
+
+```sh
+brew install tree4free/tools/video-hasher
+```
+
+The formula installs the prebuilt binary for macOS (universal) or Linux (x86_64, aarch64) and pulls in FFmpeg. Each release attaches it as `video-hasher.rb` and pushes it to the [tap](https://github.com/Tree4Free/homebrew-tools). Pushing to the tap needs a `HOMEBREW_TAP_TOKEN` secret in this repository: a fine-grained token with **Contents: read and write** on `Tree4Free/homebrew-tools`. Without it the release still succeeds and only the tap update is skipped. To render the formula by hand:
+
+```sh
+packaging/homebrew/render-formula.sh v0.1.0 > Formula/video-hasher.rb
+```
 
 To build from source:
 
