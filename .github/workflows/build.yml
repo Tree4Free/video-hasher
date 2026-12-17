@@ -76,12 +76,13 @@ jobs:
           - name: x86_64-pc-windows-msvc
             os: windows-latest
             targets: x86_64-pc-windows-msvc
-          # One macOS job builds both architectures and merges them into a
-          # universal binary. macOS runners are the scarcest, so needing only
-          # one keeps the job from sitting in the queue.
+          # macOS is cross-compiled on Linux with cargo-zigbuild into one
+          # universal (Apple Silicon + Intel) binary, so releases never wait
+          # for GitHub's scarce macOS runners.
           - name: universal-apple-darwin
-            os: macos-latest
+            os: ubuntu-latest
             targets: aarch64-apple-darwin,x86_64-apple-darwin
+            zigbuild: universal2-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -93,7 +94,18 @@ jobs:
       - name: Install musl tools
         if: contains(matrix.name, 'musl')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: actions/setup-python@v5
+        if: matrix.zigbuild
+        with:
+          python-version: "3.x"
+      - name: Install cargo-zigbuild
+        if: matrix.zigbuild
+        run: pip install ziglang cargo-zigbuild
+      - name: Build (cargo-zigbuild)
+        if: matrix.zigbuild
+        run: cargo zigbuild --release --locked --target ${{ matrix.zigbuild }}
       - name: Build
+        if: ${{ !matrix.zigbuild }}
         shell: bash
         run: |
           set -euo pipefail
@@ -109,10 +121,8 @@ jobs:
           mkdir -p "dist/$name"
           case "${{ matrix.name }}" in
             *windows*) cp target/${{ matrix.targets }}/release/video-hasher.exe "dist/$name/" ;;
-            *apple*)   lipo -create -output "dist/$name/video-hasher" \
-                         target/aarch64-apple-darwin/release/video-hasher \
-                         target/x86_64-apple-darwin/release/video-hasher
-                       lipo -info "dist/$name/video-hasher" ;;
+            *apple*)   cp target/${{ matrix.zigbuild }}/release/video-hasher "dist/$name/"
+                       file "dist/$name/video-hasher" ;;
             *)         cp target/${{ matrix.targets }}/release/video-hasher "dist/$name/" ;;
           esac
           cp README.md LICENSE "dist/$name/"

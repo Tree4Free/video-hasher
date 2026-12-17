@@ -10,7 +10,7 @@ Video decoding uses the `ffmpeg` and `ffprobe` command-line tools, so [FFmpeg](h
 
 ## CLI
 
-Prebuilt binaries for Linux (x86_64, aarch64), Windows (x86_64) and macOS (universal: Apple Silicon and Intel) are on the [Releases page](../../releases):
+Prebuilt binaries for Linux (x86_64, aarch64), Windows (x86_64) and macOS (universal binary for Apple Silicon and Intel, cross-compiled with [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild)) are on the [Releases page](../../releases):
 
 - **[Development build](../../releases/tag/dev)**: rebuilt on every push to `main`.
 - **Versioned releases**: created when a `v*` tag (e.g. `v0.2.0`) is pushed.
