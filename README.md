@@ -17,6 +17,15 @@ Prebuilt binaries for Linux (x86_64, aarch64), Windows (x86_64) and macOS (unive
 
 Each archive has a `.sha256` checksum next to it. On macOS, binaries downloaded with a browser are quarantined; run `xattr -d com.apple.quarantine video-hasher` once before using it.
 
+### Homebrew (macOS and Linux)
+
+Every versioned release has a ready-made Homebrew formula, `video-hasher.rb`, attached to it. It installs the prebuilt binary for macOS (universal) or Linux (x86_64, aarch64) and pulls in FFmpeg. Copy it into your tap's `Formula/` folder, or render it yourself for any versioned release:
+
+```sh
+packaging/homebrew/render-formula.sh v0.1.0 > Formula/video-hasher.rb
+brew install <your-user>/<your-tap>/video-hasher
+```
+
 To build from source:
 
 ```sh

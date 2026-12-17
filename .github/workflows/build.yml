@@ -151,3 +151,17 @@ jobs:
           gh release upload "${{ needs.release.outputs.tag }}" --clobber
           "${{ steps.package.outputs.archive }}"
           "${{ steps.package.outputs.archive }}.sha256"
+
+  homebrew:
+    name: Homebrew formula
+    # Only versioned releases: the rolling `dev` release changes checksums on
+    # every push, which a formula can't follow.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render formula
+        run: packaging/homebrew/render-formula.sh "${{ needs.release.outputs.tag }}" > video-hasher.rb
+      - name: Upload to release
+        run: gh release upload "${{ needs.release.outputs.tag }}" --clobber video-hasher.rb
