@@ -1,57 +1,143 @@
 name: Build CLI
 
+# Builds the CLI for Linux, Windows and macOS and publishes the binaries to a
+# GitHub Release:
+# - every push to main updates the rolling `dev` pre-release
+# - pushing a `v*` tag (e.g. v0.2.0) creates a versioned release
+# - running it manually on another branch only builds (artifacts, no release)
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+
+# A newer push supersedes an older one still building, so two runs never
+# upload to the same release at once.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
 
 env:
   CARGO_TERM_COLOR: always
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
+  release:
+    name: Prepare release
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        name: Create or update release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
+            gh release view "$tag" >/dev/null 2>&1 \
+              || gh release create "$tag" --verify-tag --title "$tag" --generate-notes
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            tag=dev
+            short="${GITHUB_SHA::7}"
+            notes="Development build of \`main\` at ${GITHUB_SHA}, updated on every push to main. Not a stable release."
+            git tag -f "$tag" "$GITHUB_SHA"
+            git push -f origin "refs/tags/$tag"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release edit "$tag" --prerelease --title "Development build ($short)" --notes "$notes"
+            else
+              gh release create "$tag" --prerelease --title "Development build ($short)" --notes "$notes"
+            fi
+          else
+            # Manual runs on other branches only build; nothing is published.
+            tag=""
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
   build:
-    name: Build ${{ matrix.target }}
+    name: Build ${{ matrix.name }}
+    needs: release
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-musl
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
-            target: aarch64-apple-darwin
-          - os: macos-latest
-            target: x86_64-apple-darwin
+          - name: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-musl
+          - name: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+            targets: aarch64-unknown-linux-musl
+          - name: x86_64-pc-windows-msvc
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
+          # One macOS job builds both architectures and merges them into a
+          # universal binary. macOS runners are the scarcest, so needing only
+          # one keeps the job from sitting in the queue.
+          - name: universal-apple-darwin
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       - name: Install musl tools
-        if: contains(matrix.target, 'musl')
+        if: contains(matrix.name, 'musl')
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package
         shell: bash
         run: |
-          name=video-hasher-${{ matrix.target }}
+          set -euo pipefail
+          for t in $(tr ',' ' ' <<< "${{ matrix.targets }}"); do
+            cargo build --release --locked --target "$t"
+          done
+      - name: Package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=video-hasher-${{ matrix.name }}
           mkdir -p "dist/$name"
-          if [[ "${{ runner.os }}" == "Windows" ]]; then
-            cp "target/${{ matrix.target }}/release/video-hasher.exe" "dist/$name/"
-          else
-            cp "target/${{ matrix.target }}/release/video-hasher" "dist/$name/"
-          fi
+          case "${{ matrix.name }}" in
+            *windows*) cp target/${{ matrix.targets }}/release/video-hasher.exe "dist/$name/" ;;
+            *apple*)   lipo -create -output "dist/$name/video-hasher" \
+                         target/aarch64-apple-darwin/release/video-hasher \
+                         target/x86_64-apple-darwin/release/video-hasher
+                       lipo -info "dist/$name/video-hasher" ;;
+            *)         cp target/${{ matrix.targets }}/release/video-hasher "dist/$name/" ;;
+          esac
           cp README.md LICENSE "dist/$name/"
+          cd dist
+          if [[ "${{ runner.os }}" == "Windows" ]]; then
+            archive="$name.zip"
+            7z a -tzip "$archive" "$name" >/dev/null
+            sha256sum "$archive" > "$archive.sha256"
+          else
+            archive="$name.tar.gz"
+            tar -czf "$archive" "$name"
+            shasum -a 256 "$archive" > "$archive.sha256"
+          fi
+          echo "archive=dist/$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: video-hasher-${{ matrix.target }}
-          path: dist/
+          name: video-hasher-${{ matrix.name }}
+          path: |
+            ${{ steps.package.outputs.archive }}
+            ${{ steps.package.outputs.archive }}.sha256
           if-no-files-found: error
+      - name: Upload to release
+        if: needs.release.outputs.tag != ''
+        shell: bash
+        run: >
+          gh release upload "${{ needs.release.outputs.tag }}" --clobber
+          "${{ steps.package.outputs.archive }}"
+          "${{ steps.package.outputs.archive }}.sha256"
